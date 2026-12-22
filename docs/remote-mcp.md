@@ -198,13 +198,39 @@ spec:
 
 Because remote HTTP mode never writes to local disk, `readOnlyRootFilesystem: true` works out of the box.
 
-### Notes on Cloudflare Workers
+### Cloudflare Workers
 
-Cloudflare Workers run on the Web Fetch standard (`Request`/`Response`) rather than Node's `node:http` `IncomingMessage`/`ServerResponse` server:
+`gameye-mcp` ships a native Cloudflare Workers entrypoint (`src/worker.ts`) backed by `@modelcontextprotocol/sdk`'s `WebStandardStreamableHTTPServerTransport` and a ready-to-use template [`wrangler.jsonc`](../wrangler.jsonc) with `nodejs_compat`.
 
-- `@modelcontextprotocol/sdk` already ships `WebStandardStreamableHTTPServerTransport` (`@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`), which `StreamableHTTPServerTransport` wraps.
-- All remote-safe `gameye-mcp` modules (`GameyeClient`, `createServer`, `registerAllTools`, `resolveConfig`, `resolveHttpConfig`, `HttpSafeguards`) are pure JS/Fetch once `node:fs` / `node:child_process` calls in local-only tools are bypassed, except that `src/version.ts` uses `createRequire` to read `package.json` and `src/http-guards.ts` uses `node:crypto` (supported under Workers `nodejs_compat`).
-- For a Workers port, bundle a thin Worker `fetch(request, env)` adapter using `WebStandardStreamableHTTPServerTransport`, replace `version.ts` with a build-time constant, enable `compatibility_flags = ["nodejs_compat"]`, and back per-token launch/rate limits with Durable Objects or Rate Limiting bindings instead of per-isolate memory.
+- Never commit `account_id`, personal `workers.dev` URLs, or `GAMEYE_API_TOKEN` into `wrangler.jsonc`. Pass `CLOUDFLARE_ACCOUNT_ID` via your shell environment when deploying.
+- Any `GAMEYE_API_TOKEN` variable set in the Worker environment is strictly ignored; callers authenticate per request with `Authorization: Bearer <token>`.
+- `GAMEYE_ENV` (`sandbox` or `production`), `GAMEYE_ALLOWED_ORIGINS`, `GAMEYE_ALLOWED_HOSTS`, `GAMEYE_HTTP_MAX_BODY_BYTES`, and `GAMEYE_HTTP_RATE_LIMIT_RPM` can be configured as Worker `vars`.
+- Rate limiting and per-token `SessionLimiter` counters run per Worker isolate; for strict global enforcement across all edge PoPs, pair with Cloudflare Rate Limiting rules / Durable Objects and Gameye organization quotas.
+
+Deploy to a staging or production Worker:
+
+```bash
+# Authenticate once
+npx wrangler login
+
+# Deploy sandbox Worker using the template wrangler.jsonc
+CLOUDFLARE_ACCOUNT_ID=<your-account-id> npx wrangler deploy \
+  --name gameye-mcp-sandbox \
+  --var GAMEYE_ENV:sandbox
+
+# Optional: pin allowed browser origins or custom domain host
+CLOUDFLARE_ACCOUNT_ID=<your-account-id> npx wrangler deploy \
+  --name gameye-mcp-sandbox \
+  --var GAMEYE_ENV:sandbox \
+  --var GAMEYE_ALLOWED_ORIGINS:https://claude.ai \
+  --var GAMEYE_ALLOWED_HOSTS:mcp.example.com
+```
+
+Verify the deployed Worker:
+
+```bash
+curl -fsS https://<worker-subdomain>.workers.dev/healthz
+```
 
 ---
 

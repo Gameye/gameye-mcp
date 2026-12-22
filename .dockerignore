@@ -1,5 +1,7 @@
 .git
 .github
+.wrangler
+wrangler.jsonc
 node_modules
 dist
 coverage

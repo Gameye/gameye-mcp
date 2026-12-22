@@ -1,0 +1,23 @@
+// Cloudflare Workers configuration template for Gameye Remote MCP (Streamable HTTP).
+//
+// Pass CLOUDFLARE_ACCOUNT_ID in your shell environment when deploying — never
+// commit account_id, personal workers.dev URLs, or GAMEYE_API_TOKEN here:
+//   CLOUDFLARE_ACCOUNT_ID=<account-id> npx wrangler deploy
+//   CLOUDFLARE_ACCOUNT_ID=<account-id> npx wrangler deploy --name gameye-mcp-sandbox --var GAMEYE_ENV:sandbox
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gameye-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "GAMEYE_ENV": "sandbox",
+    "GAMEYE_MCP_PATH": "/mcp",
+    "GAMEYE_HTTP_MAX_BODY_BYTES": "1048576",
+    "GAMEYE_HTTP_RATE_LIMIT_RPM": "120"
+  }
+}
