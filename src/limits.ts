@@ -49,7 +49,7 @@ export class SessionLimiter {
 
   constructor(
     readonly limits: SessionLimits,
-    private readonly client: Pick<GameyeClient, "listSessions">,
+    private readonly client?: Pick<GameyeClient, "listSessions">,
     private readonly now: () => number = Date.now
   ) {}
 
@@ -73,8 +73,14 @@ export class SessionLimiter {
   /**
    * Hold a launch slot, or refuse with a GuardError. Counts this process's
    * sessions that are still running, plus launches in flight.
+   *
+   * In multi-tenant HTTP mode, pass the current request's `clientOverride` so
+   * the limiter never holds onto any caller's GameyeClient or API token.
    */
-  async reserve(ttlMs: number): Promise<LaunchReservation> {
+  async reserve(
+    ttlMs: number,
+    clientOverride?: Pick<GameyeClient, "listSessions">
+  ): Promise<LaunchReservation> {
     const { maxLaunches, maxSessions } = this.limits;
     if (this.launches + this.inFlight >= maxLaunches) {
       throw new GuardError(
@@ -86,7 +92,7 @@ export class SessionLimiter {
     this.inFlight++;
     let running: number;
     try {
-      running = await this.countRunning();
+      running = await this.countRunning(clientOverride ?? this.client);
     } catch (err) {
       this.inFlight--;
       const reason = err instanceof Error ? err.message : String(err);
@@ -137,16 +143,17 @@ export class SessionLimiter {
   }
 
   /** Number of sessions this process started that may still be running. */
-  private async countRunning(): Promise<number> {
+  private async countRunning(client?: Pick<GameyeClient, "listSessions">): Promise<number> {
     const now = this.now();
     for (const [id, expiresAt] of this.live) {
       if (expiresAt <= now) this.live.delete(id);
     }
     if (this.live.size === 0) return 0;
+    if (!client) throw new Error("no Gameye client available to verify running sessions");
 
     // Labelled sessions report their status. Warm-pool sessions carry no label, so
     // they are missing from the list and keep counting until their TTL ends.
-    const { items } = await this.client.listSessions({ all: true, filter: { [AGENT_LABEL_KEY]: AGENT_LABEL_VALUE } });
+    const { items } = await client.listSessions({ all: true, filter: { [AGENT_LABEL_KEY]: AGENT_LABEL_VALUE } });
     for (const s of items) {
       if (ENDED.has(s.status)) this.live.delete(s.id);
     }

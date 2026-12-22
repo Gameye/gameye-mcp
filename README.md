@@ -14,7 +14,7 @@ GAMEYE_API_TOKEN=<your-token> npx -y gameye-mcp
 
 No Gameye account yet? Start it without a token, `npx -y gameye-mcp`, and your agent can still read the bundled Gameye skills and check a Dockerfile. See [Without a token](#without-a-token).
 
-It needs Node.js 22 or newer. The server speaks MCP over stdio. Normally your MCP client starts it for you (see [Install](#install)), so you rarely need to run it by hand.
+It needs Node.js 22 or newer. The server speaks MCP over stdio by default. Normally your MCP client starts it for you (see [Install](#install)), so you rarely need to run it by hand. For hosted deployments over stateless Streamable HTTP with per-request Bearer authentication, see [docs/remote-mcp.md](docs/remote-mcp.md).
 
 ## Without a token
 

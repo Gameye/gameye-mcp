@@ -24,6 +24,8 @@ export interface ServerContext {
   limits: SessionLimits;
   /** Replace the API token with `***`. Applied to every tool result, success or error. */
   mask: (text: string) => string;
+  /** Active MCP transport. Defaults to `"stdio"` when omitted. */
+  transport?: "stdio" | "http";
 }
 
 /** A handler returns plain text, or text plus an error flag for handled failures. */
@@ -42,6 +44,11 @@ export interface ToolDefinition<Shape extends z.ZodRawShape> {
    * fails closed: with no token it refuses before its handler runs.
    */
   requiresToken?: boolean;
+  /**
+   * If set, calling this tool in remote HTTP mode is refused with a GuardError
+   * before any filesystem, process, or Gameye API call happens.
+   */
+  remoteDisabledReason?: string;
 }
 
 /**
@@ -62,6 +69,7 @@ export function defineTool<Shape extends z.ZodRawShape>(
   handler: (args: z.infer<z.ZodObject<Shape>>) => Promise<ToolOutput>
 ): void {
   const requiresToken = def.requiresToken !== false;
+  const transport = ctx.transport ?? "stdio";
   const prefix = resultPrefix(ctx);
   const wrap = (text: string, isError?: boolean): CallToolResult => ({
     content: [{ type: "text", text: ctx.mask(`${prefix}\n${text}`) }],
@@ -70,7 +78,10 @@ export function defineTool<Shape extends z.ZodRawShape>(
 
   const callback = async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
     try {
-      if (requiresToken && !ctx.hasToken) throw new GuardError(tokenRequiredMessage(name));
+      if (transport === "http" && def.remoteDisabledReason) {
+        throw new GuardError(def.remoteDisabledReason);
+      }
+      if (requiresToken && !ctx.hasToken) throw new GuardError(tokenRequiredMessage(name, transport));
       const out = await handler(args);
       return typeof out === "string" ? wrap(out) : wrap(out.text, out.isError);
     } catch (err) {
@@ -84,11 +95,16 @@ export function defineTool<Shape extends z.ZodRawShape>(
     }
   };
 
+  const baseDescription =
+    transport === "http" && def.remoteDisabledReason
+      ? `${def.description} Disabled in remote HTTP mode.`
+      : def.description;
+
   server.registerTool(
     name,
     {
       title: def.title,
-      description: describeTokenNeed(def.description, requiresToken),
+      description: describeTokenNeed(baseDescription, requiresToken),
       inputSchema: def.inputSchema,
       annotations: def.annotations,
     },

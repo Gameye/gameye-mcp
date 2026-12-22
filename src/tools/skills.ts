@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { GuardError } from "../guards.js";
 import { defineTool, type ServerContext } from "./common.js";
 import {
   compareVersions,
@@ -18,6 +19,7 @@ const RELOAD_NOTE =
   "The running session keeps the skills it already loaded. Start a new session (in Claude Code, /reload-plugins also works for the plugin) to use the update.";
 
 export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: SkillsEnv = defaultSkillsEnv()): void {
+  const isHttp = ctx.transport === "http";
   defineTool(
     server,
     ctx,
@@ -32,7 +34,10 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
         `${ENABLE_UPDATE_ENV}=1; otherwise it lists the commands for the user to run. Ask the user before applying. ` +
         `Also reports the skills pack bundled with this server (${BUNDLED_SKILLS_PACK_VERSION}). ` +
         "Updates come only through those package managers. This server ships a pinned copy of the skills reviewed at build time; " +
-        "the skill and template tools never fetch skill text at runtime, and only gameye_update_skills reaches GitHub, when called.",
+        "the skill and template tools never fetch skill text at runtime, and only gameye_update_skills reaches GitHub, when called." +
+        (isHttp
+          ? " In remote HTTP mode, local filesystem checks and apply=true are disabled; only version comparison against GitHub is performed."
+          : ""),
       inputSchema: {
         apply: z
           .boolean()
@@ -48,7 +53,14 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       requiresToken: false,
     },
     async ({ apply, installedVersion }) => {
-      const installs = await findSkillsInstalls(env);
+      if (isHttp && apply) {
+        throw new GuardError(
+          "Updating local skills with apply=true is disabled in remote HTTP mode. " +
+            "Run the skills updater on your own machine instead (for example: `npx skills add gameye/gameye-skills --skill \"*\"`)."
+        );
+      }
+      // In remote HTTP mode, never inspect the server host's local filesystem.
+      const installs = isHttp ? [] : await findSkillsInstalls(env);
       const bundled = `Bundled with this server: pack ${BUNDLED_SKILLS_PACK_VERSION} (read it with gameye_list_skills and gameye_get_skill)`;
       let latest: string;
       try {
@@ -65,7 +77,11 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       const lines = [`Latest Gameye skills pack: ${latest}`, bundled];
 
       if (installs.length === 0) {
-        lines.push("No skills CLI or Claude Code plugin install of the Gameye skills was found.");
+        lines.push(
+          isHttp
+            ? "Local skill install checks are disabled in remote HTTP mode."
+            : "No skills CLI or Claude Code plugin install of the Gameye skills was found."
+        );
         if (installedVersion) {
           lines.push(`The loaded gameye skill reports pack ${installedVersion}.`);
           if (compareVersions(installedVersion, latest) < 0) {

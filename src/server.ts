@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { BETA_NOTICE } from "./beta.js";
-import { NO_PASTE_RULE, RESTART_RULE, TOKEN_FREE_TOOLS, TOKEN_SIGNUP_STEPS } from "./tokenless.js";
+import { HTTP_AUTH_RULE, NO_PASTE_RULE, RESTART_RULE, TOKEN_FREE_TOOLS, TOKEN_SIGNUP_STEPS } from "./tokenless.js";
 
 /** What the server knows about its configuration when it builds the instructions. */
 export interface ServerMode {
   hasToken: boolean;
+  transport?: "stdio" | "http";
 }
 
 /** The engine skills an agent reads after the `gameye` skill, one per supported engine. */
@@ -30,12 +31,13 @@ export const BUNDLED_SKILLS_LINE =
  */
 export function serverInstructions(mode: ServerMode): string {
   if (mode.hasToken) return `${BETA_NOTICE}\n${BUNDLED_SKILLS_LINE}`;
+  const isHttp = mode.transport === "http";
   return [
     `No Gameye API token is configured, so only the token-free tools work: ${orList(TOKEN_FREE_TOOLS, "and")}; ` +
       `read the \`gameye\` skill first with gameye_get_skill, then the skill for the game's engine (${orList(ENGINE_SKILLS, "or")}).`,
     "Every other tool needs a token: without one it returns setup steps and sends nothing to the Gameye API, dry runs included.",
     TOKEN_SIGNUP_STEPS,
-    RESTART_RULE,
+    isHttp ? HTTP_AUTH_RULE : RESTART_RULE,
     NO_PASTE_RULE,
     BETA_NOTICE,
   ].join("\n");
