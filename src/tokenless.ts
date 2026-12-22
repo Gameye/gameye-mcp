@@ -3,8 +3,11 @@
 // token is configured. The refusal never asks for the token: credentials stay
 // in the server's environment, read once at start.
 
-/** The first line of every no-token refusal. Stable: agents and tests match on it. */
+/** The first line of every no-token refusal in stdio mode. Stable: agents and tests match on it. */
 export const TOKEN_REQUIRED_MARKER = "Token required: no GAMEYE_API_TOKEN is configured for this server.";
+
+/** The first line of every no-token refusal in remote HTTP mode. */
+export const HTTP_TOKEN_REQUIRED_MARKER = "Token required: no Authorization: Bearer <token> header was sent with this request.";
 
 /**
  * Tools that work without a token. Every other tool needs one: `defineTool`
@@ -96,12 +99,34 @@ function scopeLine(tool: string): string {
   return `Narrowest token scopes for ${tool}: ${recipe.name} (${recipe.scopes.join(" ")}). ${recipe.summary}`;
 }
 
+export const HTTP_AUTH_RULE =
+  "Configure your MCP client to send `Authorization: Bearer <your-gameye-api-token>` on requests to this remote MCP endpoint.";
+
 /**
  * The refusal an account tool returns when no token is configured. Order per
  * R6: marker; nothing sent; where to get a token; scopes; how to set it per
  * install path; restart; do not paste; what works now.
  */
-export function tokenRequiredMessage(tool: string): string {
+export function tokenRequiredMessage(tool: string, transport: "stdio" | "http" = "stdio"): string {
+  if (transport === "http") {
+    return [
+      HTTP_TOKEN_REQUIRED_MARKER,
+      "Nothing was sent to the Gameye API, and retrying without an Authorization: Bearer header will not help.",
+      "",
+      TOKEN_SIGNUP_STEPS,
+      "",
+      scopeLine(tool),
+      "",
+      "Authenticate requests in your MCP client configuration:",
+      "• Send an `Authorization: Bearer <your-token>` HTTP header on requests to this remote MCP endpoint.",
+      "• Codex, Claude Code, and Cursor all support configuring custom HTTP headers or bearer token env vars for Streamable HTTP MCP servers.",
+      "",
+      HTTP_AUTH_RULE,
+      NO_PASTE_RULE,
+      "",
+      TOKEN_FREE_LINE,
+    ].join("\n");
+  }
   return [
     TOKEN_REQUIRED_MARKER,
     "Nothing was sent to the Gameye API, and retrying this call will not help until a token is configured.",

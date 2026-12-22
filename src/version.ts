@@ -1,7 +1,21 @@
 import { createRequire } from "node:module";
 
-/** This package's version, read from package.json so it can't drift. */
-export const VERSION: string = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
+/**
+ * Fallback version for bundled runtimes without package.json on disk (such as
+ * Cloudflare Workers). Verified against package.json by tests/unit/package-metadata.test.ts.
+ */
+export const BUNDLED_VERSION = "0.5.3";
+
+function loadVersion(): string {
+  try {
+    return (createRequire(import.meta.url)("../package.json") as { version: string }).version;
+  } catch {
+    return BUNDLED_VERSION;
+  }
+}
+
+/** This package's version, read from package.json on Node or BUNDLED_VERSION when bundled. */
+export const VERSION: string = loadVersion();
 
 /**
  * The User-Agent sent on every Gameye API request, so Gameye can tell MCP

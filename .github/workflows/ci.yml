@@ -65,6 +65,21 @@ jobs:
         run: npm run test:smoke
       - name: Image runs as a non-root user
         run: '[ "$(docker run --rm --entrypoint id gameye-mcp:ci -u)" != "0" ]'
+      - name: Build the remote-http image (amd64)
+        run: docker build --target remote-http -t gameye-mcp:ci-http .
+      - name: Remote HTTP image runs as a non-root user and serves /healthz
+        run: |
+          [ "$(docker run --rm --entrypoint id gameye-mcp:ci-http -u)" != "0" ]
+          cid="$(docker run -d -p 127.0.0.1:18080:8080 gameye-mcp:ci-http)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/healthz | grep -q '"transport":"streamable-http"'; then
+              exit 0
+            fi
+            sleep 0.25
+          done
+          docker logs "$cid"
+          exit 1
 
   internal-refs:
     runs-on: ubuntu-latest

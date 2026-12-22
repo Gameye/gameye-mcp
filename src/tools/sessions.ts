@@ -20,8 +20,13 @@ function formatPorts(ports: Port[] | undefined): string {
   return (ports ?? []).map((p) => `${p.host}:${p.container}/${p.type}`).join(", ");
 }
 
-export function registerSessionTools(server: McpServer, client: GameyeClient, ctx: ServerContext): void {
-  const limiter = new SessionLimiter(ctx.limits, client);
+export function registerSessionTools(
+  server: McpServer,
+  client: GameyeClient,
+  ctx: ServerContext,
+  existingLimiter?: SessionLimiter
+): void {
+  const limiter = existingLimiter ?? new SessionLimiter(ctx.limits, client);
   const { maxSessions, maxTtl, maxLaunches, stopOwnOnly } = ctx.limits;
 
   // ─── Launch Session ──────────────────────────────────────────────────────────
@@ -65,7 +70,7 @@ export function registerSessionTools(server: McpServer, client: GameyeClient, ct
       if (dryRun) {
         return `${formatDryRun(ctx, GameyeClient.launchSessionRequest(request), client)}\n\n${ttlLine.trim()}`;
       }
-      const slot = await limiter.reserve(ttlMs);
+      const slot = await limiter.reserve(ttlMs, client);
       let result: Awaited<ReturnType<GameyeClient["launchSession"]>>;
       try {
         result = await client.launchSession(request);

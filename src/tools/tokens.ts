@@ -32,6 +32,9 @@ export function registerTokenTools(server: McpServer, client: GameyeClient, ctx:
           .describe("Check outputPath and return the request that would be sent; create nothing"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      remoteDisabledReason:
+        "gameye_create_token is disabled in remote HTTP mode because it writes the minted token to a local filesystem path on the server. " +
+        "Create API tokens in the Gameye Admin Panel (Users → API tokens) or using local stdio mode.",
     },
     async ({ name, scopes, expires_after, outputPath, overwrite, dryRun }) => {
       const defaultExpiry = !expires_after;

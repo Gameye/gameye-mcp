@@ -21,6 +21,9 @@ export function registerArtifactTools(server: McpServer, client: GameyeClient, c
           .describe("Absolute path inside the container to export, e.g. /app/logs or /tmp/crash.dmp"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      remoteDisabledReason:
+        "gameye_get_artifacts is disabled in remote HTTP mode because it writes a binary tar archive to the MCP server's local filesystem, which a remote caller cannot access. " +
+        "Download session artifacts directly from the Gameye HTTP API (GET /artifacts) or using local stdio mode.",
       errorHint: (err) =>
         err.statusCode === 404
           ? "Either the session was not found or the path does not exist in its container. Check the session ID and the absolute container path."

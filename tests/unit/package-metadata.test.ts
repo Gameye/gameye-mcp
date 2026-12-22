@@ -4,11 +4,16 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BUNDLED_VERSION, VERSION } from "../../src/version.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const server = JSON.parse(readFileSync(new URL("../../server.json", import.meta.url), "utf8"));
 
 describe("package.json", () => {
+  it("matches BUNDLED_VERSION and VERSION in src/version.ts", () => {
+    expect(BUNDLED_VERSION).toBe(pkg.version);
+    expect(VERSION).toBe(pkg.version);
+  });
   it("points repository, homepage and bugs at github.com/Gameye/gameye-mcp", () => {
     expect(pkg.repository.url).toBe("git+https://github.com/Gameye/gameye-mcp.git");
     expect(pkg.homepage).toBe("https://github.com/Gameye/gameye-mcp#readme");

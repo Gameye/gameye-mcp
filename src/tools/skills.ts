@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { GuardError } from "../guards.js";
 import { defineTool, type ServerContext } from "./common.js";
 import {
   compareVersions,
@@ -17,7 +18,27 @@ import { BUNDLED_SKILLS_PACK_VERSION } from "../generated/skills.js";
 const RELOAD_NOTE =
   "The running session keeps the skills it already loaded. Start a new session (in Claude Code, /reload-plugins also works for the plugin) to use the update.";
 
-export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: SkillsEnv = defaultSkillsEnv()): void {
+function remoteSkillsEnv(): SkillsEnv {
+  return {
+    home: "",
+    cwd: "",
+    platform: "linux",
+    applyEnabled: false,
+    readText: async () => undefined,
+    fetchText: async (url) => {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+      if (!res.ok) throw new Error(`GET ${url} returned ${res.status}`);
+      return res.text();
+    },
+    run: async () => {
+      throw new Error("Local process execution is disabled in remote HTTP mode.");
+    },
+  };
+}
+
+export function registerSkillsTools(server: McpServer, ctx: ServerContext, env?: SkillsEnv): void {
+  const isHttp = ctx.transport === "http";
+  const resolvedEnv = env ?? (isHttp ? remoteSkillsEnv() : defaultSkillsEnv());
   defineTool(
     server,
     ctx,
@@ -32,7 +53,10 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
         `${ENABLE_UPDATE_ENV}=1; otherwise it lists the commands for the user to run. Ask the user before applying. ` +
         `Also reports the skills pack bundled with this server (${BUNDLED_SKILLS_PACK_VERSION}). ` +
         "Updates come only through those package managers. This server ships a pinned copy of the skills reviewed at build time; " +
-        "the skill and template tools never fetch skill text at runtime, and only gameye_update_skills reaches GitHub, when called.",
+        "the skill and template tools never fetch skill text at runtime, and only gameye_update_skills reaches GitHub, when called." +
+        (isHttp
+          ? " In remote HTTP mode, local filesystem checks and apply=true are disabled; only version comparison against GitHub is performed."
+          : ""),
       inputSchema: {
         apply: z
           .boolean()
@@ -48,11 +72,18 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       requiresToken: false,
     },
     async ({ apply, installedVersion }) => {
-      const installs = await findSkillsInstalls(env);
+      if (isHttp && apply) {
+        throw new GuardError(
+          "Updating local skills with apply=true is disabled in remote HTTP mode. " +
+            "Run the skills updater on your own machine instead (for example: `npx skills add gameye/gameye-skills --skill \"*\"`)."
+        );
+      }
+      // In remote HTTP mode, never inspect the server host's local filesystem.
+      const installs = isHttp ? [] : await findSkillsInstalls(resolvedEnv);
       const bundled = `Bundled with this server: pack ${BUNDLED_SKILLS_PACK_VERSION} (read it with gameye_list_skills and gameye_get_skill)`;
       let latest: string;
       try {
-        latest = await fetchLatestPackVersion(env);
+        latest = await fetchLatestPackVersion(resolvedEnv);
       } catch (err) {
         const lines = [
           `Could not read the latest Gameye skills pack version from GitHub: ${err instanceof Error ? err.message : String(err)}`,
@@ -65,7 +96,11 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       const lines = [`Latest Gameye skills pack: ${latest}`, bundled];
 
       if (installs.length === 0) {
-        lines.push("No skills CLI or Claude Code plugin install of the Gameye skills was found.");
+        lines.push(
+          isHttp
+            ? "Local skill install checks are disabled in remote HTTP mode."
+            : "No skills CLI or Claude Code plugin install of the Gameye skills was found."
+        );
         if (installedVersion) {
           lines.push(`The loaded gameye skill reports pack ${installedVersion}.`);
           if (compareVersions(installedVersion, latest) < 0) {
@@ -85,12 +120,12 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       if (outdated.length === 0) return lines.join("\n");
 
       const commands = outdated.flatMap(updateCommands);
-      if (!apply || env.platform === "win32" || !env.applyEnabled) {
+      if (!apply || resolvedEnv.platform === "win32" || !resolvedEnv.applyEnabled) {
         const why = !apply
-          ? env.applyEnabled
+          ? resolvedEnv.applyEnabled
             ? "Call again with apply=true to run:"
             : "Run:"
-          : env.platform === "win32"
+          : resolvedEnv.platform === "win32"
             ? "Updating from this server isn't supported on Windows. Run:"
             : `Updating from this server is off (set ${ENABLE_UPDATE_ENV}=1 in the server's environment to allow it). Run:`;
         lines.push("", why);
@@ -103,7 +138,7 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
       for (const install of outdated) {
         for (const cmd of updateCommands(install)) {
           try {
-            const out = await env.run(cmd[0], cmd.slice(1), env.cwd);
+            const out = await resolvedEnv.run(cmd[0], cmd.slice(1), resolvedEnv.cwd);
             lines.push(`Ran: ${cmd.join(" ")}`, ...(out ? [indentTail(out)] : []));
           } catch (err) {
             failed = true;
@@ -113,7 +148,7 @@ export function registerSkillsTools(server: McpServer, ctx: ServerContext, env: 
         }
       }
 
-      const after = await findSkillsInstalls(env);
+      const after = await findSkillsInstalls(resolvedEnv);
       lines.push("", "After updating:");
       for (const install of after) {
         const behind = isOutdated(install, latest);
